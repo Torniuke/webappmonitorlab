@@ -1,0 +1,165 @@
+Raw output of drill 2 (database stopped), run on 23 Dec 2026. Clock times are Tbilisi time (UTC+4); times inside the application log and in the SQL output are UTC.
+
+### 19:18:30  before
+$ python3 scripts/smoke_test.py
+PASS  App home page: HTTP 200
+PASS  App metrics endpoint: HTTP 200
+PASS  Prometheus: HTTP 200
+PASS  Prometheus target 'flask_app': up
+PASS  Grafana: HTTP 200
+
+5 of 5 checks passed
+(exit code 0)
+
+### 19:19:15  the drill: stop the database
+$ docker compose stop db
+ Container webappmonitorlab-db-1 Stopping 
+ Container webappmonitorlab-db-1 Stopped 
+(exit code 0)
+### 19:19:15  database stopped
+
+### 19:19:15  what a visitor gets now
+$ curl -i http://localhost:5000/
+HTTP/1.1 500 INTERNAL SERVER ERROR
+Server: Werkzeug/3.1.9 Python/3.11.18
+Date: Wed, 23 Dec 2026 15:19:15 GMT
+Content-Type: text/html; charset=utf-8
+Content-Length: 265
+Connection: close
+
+<!doctype html>
+<html lang=en>
+<title>500 Internal Server Error</title>
+<h1>Internal Server Error</h1>
+<p>The server encountered an internal error and was unable to complete your request. Either the server is overloaded or there is an error in the application.</p>
+
+
+### 19:19:15  investigation
+$ docker compose ps -a --format table {{.Service}}\t{{.State}}\t{{.Status}}
+SERVICE      STATE     STATUS
+app          running   Up 18 minutes
+db           exited    Exited (0) Less than a second ago
+grafana      running   Up 18 minutes
+prometheus   running   Up 18 minutes
+(exit code 0)
+$ python3 scripts/smoke_test.py
+FAIL  App home page: expected HTTP 200, got 500
+PASS  App metrics endpoint: HTTP 200
+PASS  Prometheus: HTTP 200
+PASS  Prometheus target 'flask_app': up
+PASS  Grafana: HTTP 200
+
+4 of 5 checks passed
+(exit code 1)
+$ docker compose exec -T app getent hosts db
+(exit code 2)
+$ docker compose exec -T app sh -c env | grep DB_HOST
+DB_HOST=db
+(exit code 0)
+$ docker compose logs --since 1m app | grep -B2 -A1 "OperationalError" | tail -8
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+psycopg2.OperationalError: could not translate host name "db" to address: Temporary failure in name resolution
+
+--
+    conn = _connect(dsn, connection_factory=connection_factory, **kwasync)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+psycopg2.OperationalError: could not translate host name "db" to address: Temporary failure in name resolution
+
+
+### 19:20:05  the fix: start the database again
+$ docker compose start db
+ Container webappmonitorlab-db-1 Starting 
+ Container webappmonitorlab-db-1 Started 
+(exit code 0)
+### 19:20:10  database reports healthy
+$ curl -i http://localhost:5000/
+HTTP/1.1 200 OK
+Server: Werkzeug/3.1.9 Python/3.11.18
+Date: Wed, 23 Dec 2026 15:20:10 GMT
+Content-Type: text/html; charset=utf-8
+Content-Length: 72
+Connection: close
+
+<h1>App is running!</h1><p>Total visits recorded in PostgreSQL: 1065</p>
+$ python3 scripts/smoke_test.py
+PASS  App home page: HTTP 200
+PASS  App metrics endpoint: HTTP 200
+PASS  Prometheus: HTTP 200
+PASS  Prometheus target 'flask_app': up
+PASS  Grafana: HTTP 200
+
+5 of 5 checks passed
+(exit code 0)
+
+### waiting 75 seconds for the alert to clear
+### 19:21:25  alert states now: AppDown=inactive  HighErrorRate=inactive
+
+### 19:21:25  what the database itself recorded (sql/queries.sql; its times are UTC, four hours behind)
+$ docker compose exec -T db psql -U appuser -d appdb < sql/queries.sql      (queries 1, 3 and 4 shown)
+ visits |        first_visit         |         last_visit         
+--------+----------------------------+----------------------------
+   1139 | 2026-12-23 15:01:12.809641 | 2026-12-23 15:21:24.895267
+(1 row)
+
+       minute        
+---------------------
+ 2026-12-23 14:22:00
+ 2026-12-23 14:23:00
+ 2026-12-23 14:24:00
+ 2026-12-23 14:25:00
+ 2026-12-23 14:26:00
+ 2026-12-23 14:27:00
+ 2026-12-23 14:28:00
+ 2026-12-23 14:29:00
+ 2026-12-23 14:30:00
+ 2026-12-23 14:31:00
+ 2026-12-23 14:32:00
+ 2026-12-23 14:33:00
+ 2026-12-23 14:34:00
+ 2026-12-23 14:35:00
+ 2026-12-23 14:36:00
+ 2026-12-23 14:37:00
+ 2026-12-23 14:38:00
+ 2026-12-23 14:39:00
+ 2026-12-23 14:40:00
+ 2026-12-23 14:41:00
+ 2026-12-23 14:42:00
+ 2026-12-23 14:43:00
+ 2026-12-23 14:44:00
+ 2026-12-23 14:45:00
+ 2026-12-23 14:46:00
+ 2026-12-23 14:47:00
+ 2026-12-23 14:48:00
+ 2026-12-23 14:49:00
+ 2026-12-23 14:50:00
+ 2026-12-23 14:51:00
+ 2026-12-23 14:52:00
+ 2026-12-23 14:53:00
+ 2026-12-23 14:54:00
+ 2026-12-23 14:55:00
+ 2026-12-23 14:56:00
+ 2026-12-23 14:57:00
+ 2026-12-23 14:58:00
+ 2026-12-23 14:59:00
+ 2026-12-23 15:00:00
+(39 rows)
+
+         visited_at         | pause_before_this_visit 
+----------------------------+-------------------------
+ 2026-12-23 15:20:05.444729 | 00:00:50.478534
+ 2026-12-23 15:01:21.027772 | 00:00:08.218131
+ 2026-12-23 15:09:46.434376 | 00:00:01.022408
+ 2026-12-23 15:01:41.435162 | 00:00:01.022258
+ 2026-12-23 15:01:49.602887 | 00:00:01.022237
+(5 rows)
+
+
+### alert states over the whole drill (every change)
+19:18:30  AppDown=inactive  HighErrorRate=inactive   [up=1]
+19:19:22  AppDown=inactive  HighErrorRate=pending   [up=1]
+19:19:50  AppDown=inactive  HighErrorRate=firing   [up=1]
+19:20:56  AppDown=inactive  HighErrorRate=inactive   [up=1]
+
+
+### alert HighErrorRate, exact times read from Prometheus
+pending from 19:19:20, firing from 19:19:50, last firing 19:20:50; AppDown never left inactive, and up{job="flask_app"} stayed 1
