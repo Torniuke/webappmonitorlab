@@ -1,0 +1,117 @@
+Raw output of drill 1 (HTTP 500), run on 23 Dec 2026. Clock times are Tbilisi time (UTC+4); times inside the application log are UTC.
+
+### 19:02:45  before: alert states: HighErrorRate=inactive AppDown=inactive; 5xx per second = no series yet
+
+### 19:02:45  what one request to /error returns (headers and body)
+$ curl -i http://localhost:5000/error
+HTTP/1.1 500 INTERNAL SERVER ERROR
+Server: Werkzeug/3.1.9 Python/3.11.18
+Date: Wed, 23 Dec 2026 15:02:45 GMT
+Content-Type: text/html; charset=utf-8
+Content-Length: 265
+Connection: close
+
+<!doctype html>
+<html lang=en>
+<title>500 Internal Server Error</title>
+<h1>Internal Server Error</h1>
+<p>The server encountered an internal error and was unable to complete your request. Either the server is overloaded or there is an error in the application.</p>
+
+
+### 19:02:45  the drill: nineteen more requests to /error, one per second (twenty in all)
+$ for i in $(seq 1 19); do curl -s -o /dev/null -w "%{http_code}\n" http://localhost:5000/error; sleep 1; done
+19:02:45  500
+19:02:46  500
+19:02:47  500
+19:02:48  500
+19:02:49  500
+19:02:50  500
+19:02:51  500
+19:02:52  500
+19:02:53  500
+19:02:54  500
+19:02:55  500
+19:02:56  500
+19:02:57  500
+19:02:58  500
+19:02:59  500
+19:03:00  500
+19:03:01  500
+19:03:02  500
+19:03:03  500
+
+### alert HighErrorRate, every change of state for the next 100 seconds (http://localhost:9090/alerts)
+19:03:04  HighErrorRate: (first look) -> pending   [5xx per second, 1-minute average: 0.33]
+19:03:22  HighErrorRate: pending -> firing   [5xx per second, 1-minute average: 0.34]
+19:03:56  HighErrorRate: firing -> inactive   [5xx per second, 1-minute average: 0.073]
+
+### 19:04:44  application log
+$ docker compose logs --tail 30 app
+172.27.0.1 - - [23/Dec/2026 15:04:19] "GET / HTTP/1.1" 200 -
+172.27.0.4 - - [23/Dec/2026 15:04:20] "GET /metrics HTTP/1.1" 200 -
+172.27.0.1 - - [23/Dec/2026 15:04:20] "GET / HTTP/1.1" 200 -
+172.27.0.1 - - [23/Dec/2026 15:04:21] "GET / HTTP/1.1" 200 -
+172.27.0.1 - - [23/Dec/2026 15:04:22] "GET / HTTP/1.1" 200 -
+172.27.0.1 - - [23/Dec/2026 15:04:23] "GET / HTTP/1.1" 200 -
+172.27.0.1 - - [23/Dec/2026 15:04:24] "GET / HTTP/1.1" 200 -
+172.27.0.4 - - [23/Dec/2026 15:04:25] "GET /metrics HTTP/1.1" 200 -
+172.27.0.1 - - [23/Dec/2026 15:04:25] "GET / HTTP/1.1" 200 -
+172.27.0.1 - - [23/Dec/2026 15:04:26] "GET / HTTP/1.1" 200 -
+172.27.0.1 - - [23/Dec/2026 15:04:27] "GET / HTTP/1.1" 200 -
+172.27.0.1 - - [23/Dec/2026 15:04:28] "GET / HTTP/1.1" 200 -
+172.27.0.1 - - [23/Dec/2026 15:04:29] "GET / HTTP/1.1" 200 -
+172.27.0.4 - - [23/Dec/2026 15:04:30] "GET /metrics HTTP/1.1" 200 -
+172.27.0.1 - - [23/Dec/2026 15:04:30] "GET / HTTP/1.1" 200 -
+172.27.0.1 - - [23/Dec/2026 15:04:31] "GET / HTTP/1.1" 200 -
+172.27.0.1 - - [23/Dec/2026 15:04:32] "GET / HTTP/1.1" 200 -
+172.27.0.1 - - [23/Dec/2026 15:04:33] "GET / HTTP/1.1" 200 -
+172.27.0.1 - - [23/Dec/2026 15:04:34] "GET / HTTP/1.1" 200 -
+172.27.0.4 - - [23/Dec/2026 15:04:35] "GET /metrics HTTP/1.1" 200 -
+172.27.0.1 - - [23/Dec/2026 15:04:35] "GET / HTTP/1.1" 200 -
+172.27.0.1 - - [23/Dec/2026 15:04:36] "GET / HTTP/1.1" 200 -
+172.27.0.1 - - [23/Dec/2026 15:04:37] "GET / HTTP/1.1" 200 -
+172.27.0.1 - - [23/Dec/2026 15:04:38] "GET / HTTP/1.1" 200 -
+172.27.0.1 - - [23/Dec/2026 15:04:39] "GET / HTTP/1.1" 200 -
+172.27.0.4 - - [23/Dec/2026 15:04:40] "GET /metrics HTTP/1.1" 200 -
+172.27.0.1 - - [23/Dec/2026 15:04:40] "GET / HTTP/1.1" 200 -
+172.27.0.1 - - [23/Dec/2026 15:04:41] "GET / HTTP/1.1" 200 -
+172.27.0.1 - - [23/Dec/2026 15:04:42] "GET / HTTP/1.1" 200 -
+172.27.0.1 - - [23/Dec/2026 15:04:43] "GET / HTTP/1.1" 200 -
+
+### 19:04:44  after
+$ python3 scripts/smoke_test.py
+PASS  App home page: HTTP 200
+PASS  App metrics endpoint: HTTP 200
+PASS  Prometheus: HTTP 200
+PASS  Prometheus target 'flask_app': up
+PASS  Grafana: HTTP 200
+
+5 of 5 checks passed
+alert states: HighErrorRate=inactive AppDown=inactive; 5xx per second = 0
+
+
+### the errors had scrolled out of the last 30 lines, so the log was searched instead
+$ docker compose logs app | grep -c "ERROR in app"
+20
+$ docker compose logs app | grep -m1 -A 22 "ERROR in app"
+[2026-12-23 15:02:45,189] ERROR in app: Exception on /error [GET]
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.11/site-packages/flask/app.py", line 1473, in wsgi_app
+    response = self.full_dispatch_request()
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/site-packages/flask/app.py", line 882, in full_dispatch_request
+    rv = self.handle_user_exception(e)
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/site-packages/flask/app.py", line 880, in full_dispatch_request
+    rv = self.dispatch_request()
+         ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/site-packages/flask/app.py", line 865, in dispatch_request
+    return self.ensure_sync(self.view_functions[rule.endpoint])(**view_args)  # type: ignore[no-any-return]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/app.py", line 32, in trigger_error
+    raise RuntimeError("Intentional HTTP 500 error for monitoring drill!")
+RuntimeError: Intentional HTTP 500 error for monitoring drill!
+172.27.0.1 - - [23/Dec/2026 15:02:45] "GET /error HTTP/1.1" 500 -
+
+### alert HighErrorRate, exact times read from Prometheus
+pending from 19:02:50, firing from 19:03:20, last firing 19:03:50, inactive at 19:03:56
