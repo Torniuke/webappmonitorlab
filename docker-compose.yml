@@ -51,5 +51,50 @@ services:
     depends_on:
       - prometheus
 
+  # --- Optional: Zabbix. These three start only with "docker compose --profile zabbix up -d". ---
+  # Zabbix keeps its own database, so stopping the app's database in a drill does not blind the monitoring.
+  zabbix-db:
+    image: postgres:16-alpine
+    profiles: ["zabbix"]
+    environment:
+      POSTGRES_DB: zabbix
+      POSTGRES_USER: zabbix
+      POSTGRES_PASSWORD: ${ZABBIX_DB_PASSWORD}
+    volumes:
+      - zabbixdb:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zabbix -d zabbix"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  zabbix-server:
+    image: zabbix/zabbix-server-pgsql:alpine-7.0.33
+    profiles: ["zabbix"]
+    environment:
+      DB_SERVER_HOST: zabbix-db
+      POSTGRES_DB: zabbix
+      POSTGRES_USER: zabbix
+      POSTGRES_PASSWORD: ${ZABBIX_DB_PASSWORD}
+    depends_on:
+      zabbix-db:
+        condition: service_healthy
+
+  zabbix-web:
+    image: zabbix/zabbix-web-nginx-pgsql:alpine-7.0.33
+    profiles: ["zabbix"]
+    ports:
+      - "127.0.0.1:8080:8080"   # localhost only: a new Zabbix starts with the well-known login Admin / zabbix
+    environment:
+      ZBX_SERVER_HOST: zabbix-server
+      DB_SERVER_HOST: zabbix-db
+      POSTGRES_DB: zabbix
+      POSTGRES_USER: zabbix
+      POSTGRES_PASSWORD: ${ZABBIX_DB_PASSWORD}
+      PHP_TZ: Asia/Tbilisi
+    depends_on:
+      - zabbix-server
+
 volumes:
   pgdata:
+  zabbixdb:

@@ -2,7 +2,7 @@
 
 A small web application with a database, watched by Prometheus and Grafana. I use it to practise what application support is about: noticing that something is wrong, finding the cause, fixing it and writing it down.
 
-I built it in December 2026 as a learning project and extended it with an AI assistant, which wrote the Grafana provisioning, the alert rules, the tests, the CI workflow, the smoke test, the SQL queries and this README.
+I built it in December 2026 as a learning project and extended it with an AI assistant, which wrote the Grafana provisioning, the alert rules, the tests, the CI workflow, the smoke test, the SQL queries, the Zabbix setup and this README.
 
 ## What runs
 
@@ -63,6 +63,23 @@ Three failures the lab can be put into on purpose:
 | 2 | Database stopped | `docker compose stop db` |
 | 3 | Wrong database host name | set `DB_HOST` to a name that does not exist, then `docker compose up -d app` |
 
+## Zabbix (optional)
+
+Zabbix watches the same app from the outside: it requests the home page the way a user would, while Prometheus reads the numbers the app reports about itself. It needs three more containers (the Zabbix server, its web interface and its own PostgreSQL), so it starts only when asked for:
+
+```bash
+docker compose --profile zabbix up -d
+python scripts/zabbix_setup.py   # waits until Zabbix is ready, then creates the check through the Zabbix API
+```
+
+Zabbix web interface: http://localhost:8080, user `Admin`, password `zabbix`. That is the login every new Zabbix starts with, so the port is open on this computer only.
+
+The script creates a host `lab-web-app` with a web scenario that requests `http://app:5000/` every 15 seconds and expects HTTP 200 and the text "App is running", and a trigger named "Web app home page check failed". While the check fails, the trigger is listed under Monitoring > Problems. It fails when the app is stopped, and also when only the database is stopped: the app then still answers Prometheus, but its home page returns HTTP 500.
+
+The script also disables the host "Zabbix server" that every new Zabbix contains. That host expects a Zabbix agent, which this lab does not run, so it would show a problem all the time.
+
+Stop everything with `docker compose --profile zabbix down`. A plain `docker compose down` leaves the three Zabbix containers running.
+
 ## Tests and CI
 
 ```bash
@@ -84,6 +101,7 @@ prometheus/             scrape configuration and alert rules
 grafana/provisioning/   data source and dashboard provider
 grafana/dashboards/     the dashboard as JSON
 scripts/smoke_test.py   checks that every service answers
+scripts/zabbix_setup.py creates the Zabbix check through the Zabbix API
 sql/queries.sql         queries on the stored visits
 tests/                  pytest tests for the app
 ```
