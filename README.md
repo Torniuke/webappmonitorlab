@@ -2,7 +2,7 @@
 
 A small web application with a database, watched by Prometheus and Grafana. I use it to practise what application support is about: noticing that something is wrong, finding the cause, fixing it and writing it down.
 
-I built it in December 2026 as a learning project and extended it with an AI assistant, which wrote the Grafana provisioning, the alert rules, the tests, the CI workflow, the smoke test, the SQL queries, the Zabbix setup and this README.
+I built it in December 2026 as a learning project and extended it with an AI assistant, which wrote the Grafana provisioning, the alert rules, the tests, the CI workflow, the smoke test, the SQL queries, the Zabbix setup and this README. The three failure drills were run with the assistant at the terminal: it executed the commands and wrote the reports from the output and from my answers to its questions about each one.
 
 ## What runs
 
@@ -37,7 +37,7 @@ python scripts/smoke_test.py  # wait about ten seconds first; five checks, all s
 
 The dashboard "Web app monitoring" is there as soon as Grafana starts: the data source and the dashboard are provisioned from the `grafana/` folder.
 
-![The dashboard with test requests to the home page, to /error and to a page that does not exist](dashboard.png)
+![The dashboard during the HTTP 500 drill on 23 Dec 2026](dashboard.png)
 
 ## Monitoring
 
@@ -55,13 +55,13 @@ Alert rules in `prometheus/alerts.yml`:
 
 ## Failure drills
 
-Three failures the lab can be put into on purpose:
+Three failures the lab can be put into on purpose. Each one is written up in [`incidents/`](incidents/): how it was caused, what a user saw, how the cause was found, the fix, and what would catch it earlier.
 
-| # | Drill | How to cause it |
-|---|---|---|
-| 1 | HTTP 500 errors from the app | request `http://localhost:5000/error` once a second, twenty times |
-| 2 | Database stopped | `docker compose stop db` |
-| 3 | Wrong database host name | set `DB_HOST` to a name that does not exist, then `docker compose up -d app` |
+| # | Drill | How to cause it | Report |
+|---|---|---|---|
+| 1 | HTTP 500 errors from the app | request `http://localhost:5000/error` once a second, twenty times | [incident 1](incidents/01-http-500.md) |
+| 2 | Database stopped | `docker compose stop db` | [incident 2](incidents/02-database-stopped.md) |
+| 3 | Wrong database host name | set `DB_HOST` to a name that does not exist, then `docker compose up -d app` | [incident 3](incidents/03-wrong-db-host-name.md) |
 
 ## Zabbix (optional)
 
@@ -91,7 +91,7 @@ The tests replace the database connection with a fake, so they run without Docke
 
 ## SQL queries
 
-`sql/queries.sql`: visits per minute, the minutes with no visits at all (the outage window), and the longest pauses between two visits.
+`sql/queries.sql`: visits per minute, the minutes with no visits at all (the outage window), and the longest pauses between two visits. In incident 2 the last query shows the outage as a 50-second pause in the stored data.
 
 ## Layout
 
@@ -100,6 +100,7 @@ app/                    Flask app, Dockerfile, requirements
 prometheus/             scrape configuration and alert rules
 grafana/provisioning/   data source and dashboard provider
 grafana/dashboards/     the dashboard as JSON
+incidents/              one report per drill, with screenshots and the raw output
 scripts/smoke_test.py   checks that every service answers
 scripts/zabbix_setup.py creates the Zabbix check through the Zabbix API
 sql/queries.sql         queries on the stored visits
