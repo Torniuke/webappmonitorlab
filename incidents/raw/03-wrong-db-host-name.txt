@@ -1,0 +1,117 @@
+Raw output of drill 3 (wrong database host name), run on 23 Dec 2026. Clock times are Tbilisi time (UTC+4); times inside the application log are UTC.
+
+### 20:09:48  before
+$ python3 scripts/smoke_test.py
+PASS  App home page: HTTP 200
+PASS  App metrics endpoint: HTTP 200
+PASS  Prometheus: HTTP 200
+PASS  Prometheus target 'flask_app': up
+PASS  Grafana: HTTP 200
+
+5 of 5 checks passed
+(exit code 0)
+
+### 20:09:48  the drill: point the app at a database host name that does not exist
+$ sed -i 's/DB_HOST: db$/DB_HOST: database/' docker-compose.yml
+$ git diff --unified=0 -- docker-compose.yml
+diff --git a/docker-compose.yml b/docker-compose.yml
+index 290d055..71142c6 100644
+--- a/docker-compose.yml
++++ b/docker-compose.yml
+@@ -22 +22 @@ services:
+-      DB_HOST: db
++      DB_HOST: database
+(exit code 0)
+$ docker compose up -d app
+ Container webappmonitorlab-db-1 Running 
+ Container webappmonitorlab-app-1 Recreate 
+ Container webappmonitorlab-app-1 Recreated 
+ Container webappmonitorlab-db-1 Waiting 
+ Container webappmonitorlab-db-1 Healthy 
+ Container webappmonitorlab-app-1 Starting 
+ Container webappmonitorlab-app-1 Started 
+(exit code 0)
+### 20:09:59  app container recreated with the new setting
+
+### 20:10:03  what a visitor gets now
+$ curl -i http://localhost:5000/
+HTTP/1.1 500 INTERNAL SERVER ERROR
+Server: Werkzeug/3.1.9 Python/3.11.18
+Date: Wed, 23 Dec 2026 16:10:03 GMT
+Content-Type: text/html; charset=utf-8
+Content-Length: 265
+
+
+### 20:10:03  investigation
+$ docker compose ps -a --format table {{.Service}}\t{{.State}}\t{{.Status}}
+SERVICE      STATE     STATUS
+app          running   Up 4 seconds
+db           running   Up 49 minutes (healthy)
+grafana      running   Up About an hour
+prometheus   running   Up About an hour
+(exit code 0)
+$ python3 scripts/smoke_test.py
+FAIL  App home page: expected HTTP 200, got 500
+PASS  App metrics endpoint: HTTP 200
+PASS  Prometheus: HTTP 200
+PASS  Prometheus target 'flask_app': up
+PASS  Grafana: HTTP 200
+
+4 of 5 checks passed
+(exit code 1)
+$ docker compose exec -T app sh -c env | grep DB_HOST
+DB_HOST=database
+(exit code 0)
+$ docker compose exec -T app getent hosts database
+(exit code 2)
+$ docker compose exec -T app getent hosts db
+172.27.0.2      db
+(exit code 0)
+$ docker compose logs --since 1m app | grep "OperationalError" | tail -1
+psycopg2.OperationalError: could not translate host name "database" to address: Temporary failure in name resolution
+
+### 20:11:13  the fix: put the right name back and recreate the app
+$ sed -i 's/DB_HOST: database$/DB_HOST: db/' docker-compose.yml
+$ git status --short docker-compose.yml
+(exit code 0)
+$ docker compose up -d app
+ Container webappmonitorlab-db-1 Running 
+ Container webappmonitorlab-app-1 Recreate 
+ Container webappmonitorlab-app-1 Recreated 
+ Container webappmonitorlab-db-1 Waiting 
+ Container webappmonitorlab-db-1 Healthy 
+ Container webappmonitorlab-app-1 Starting 
+ Container webappmonitorlab-app-1 Started 
+(exit code 0)
+### 20:11:23  app container recreated with the right setting
+$ curl -i http://localhost:5000/
+HTTP/1.1 200 OK
+Server: Werkzeug/3.1.9 Python/3.11.18
+Date: Wed, 23 Dec 2026 16:11:27 GMT
+Content-Type: text/html; charset=utf-8
+Content-Length: 72
+Connection: close
+
+<h1>App is running!</h1><p>Total visits recorded in PostgreSQL: 2987</p>
+$ python3 scripts/smoke_test.py
+PASS  App home page: HTTP 200
+PASS  App metrics endpoint: HTTP 200
+PASS  Prometheus: HTTP 200
+PASS  Prometheus target 'flask_app': up
+PASS  Grafana: HTTP 200
+
+5 of 5 checks passed
+(exit code 0)
+
+### waiting 80 seconds for the alert to clear
+### 20:12:47  alert states now: AppDown=inactive  HighErrorRate=inactive
+
+### alert states and reachability over the whole drill (every change)
+20:09:48  AppDown=inactive  HighErrorRate=inactive  [up=1]
+20:10:06  AppDown=inactive  HighErrorRate=pending  [up=1]
+20:10:36  AppDown=inactive  HighErrorRate=firing  [up=1]
+20:12:17  AppDown=inactive  HighErrorRate=inactive  [up=1]
+
+
+### alert HighErrorRate, exact times read from Prometheus
+pending from 20:10:05, firing from 20:10:35, last firing 20:12:10
