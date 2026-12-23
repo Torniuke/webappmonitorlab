@@ -1,0 +1,21 @@
+# Alert rules. Their state (inactive, pending, firing) is visible at http://localhost:9090/alerts
+groups:
+  - name: webapp
+    rules:
+      - alert: AppDown
+        expr: up{job="flask_app"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "The Flask app does not answer Prometheus scrapes"
+          description: "Prometheus could not scrape app:5000/metrics for 30 seconds."
+
+      - alert: HighErrorRate
+        expr: sum(rate(flask_http_request_total{status=~"5.."}[1m])) > 0.1
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "The app is returning HTTP 5xx responses"
+          description: "More than one 5xx response every ten seconds, averaged over the last minute."
